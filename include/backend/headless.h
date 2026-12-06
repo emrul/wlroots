@@ -1,6 +1,8 @@
 #ifndef BACKEND_HEADLESS_H
 #define BACKEND_HEADLESS_H
 
+#include <time.h>
+
 #include <wlr/backend/headless.h>
 #include <wlr/backend/interface.h>
 
@@ -22,6 +24,9 @@ struct wlr_headless_output {
 
 	struct wl_event_source *frame_timer;
 	int frame_delay; // ms
+	// The monotonic time of the last frame-timer tick: the stable grid point
+	// the presentation timestamps report (zero before the first tick).
+	struct timespec frame_tick;
 };
 
 struct wlr_headless_backend *headless_backend_from_backend(

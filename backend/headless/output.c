@@ -71,6 +71,11 @@ static bool output_commit(struct wlr_output *wlr_output,
 		struct wlr_output_event_present present_event = {
 			.commit_seq = wlr_output->commit_seq + 1,
 			.presented = true,
+			// Report the frame-timer's scheduled tick, not the commit time:
+			// the compositor's BeginFrame grid phase-locks to the headless
+			// timer's grid instead of chasing the render-loop jitter.
+			// Zero before the first tick: send_present stamps now then.
+			.when = output->frame_tick,
 			// The headless timer is programmed in milliseconds.
 			.refresh = output->frame_delay <= INT_MAX / 1000000
 				? output->frame_delay * 1000000 : 0,
@@ -116,6 +121,7 @@ bool wlr_output_is_headless(struct wlr_output *wlr_output) {
 
 static int signal_frame(void *data) {
 	struct wlr_headless_output *output = data;
+	clock_gettime(CLOCK_MONOTONIC, &output->frame_tick);
 	wlr_output_send_frame(&output->wlr_output);
 	return 0;
 }
