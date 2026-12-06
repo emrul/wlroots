@@ -1,6 +1,8 @@
 #ifndef BACKEND_HEADLESS_H
 #define BACKEND_HEADLESS_H
 
+#include <time.h>
+
 #include <wlr/backend/headless.h>
 #include <wlr/backend/interface.h>
 
@@ -22,6 +24,14 @@ struct wlr_headless_output {
 
 	struct wl_event_source *frame_timer;
 	int frame_delay; // ms
+	// The free-running presentation grid: the next absolute deadline (the
+	// timer re-arms to this, never to now+delay, so the period stays exact)
+	// and the exact mode period in nanoseconds (from the mode refresh in mHz).
+	struct timespec next_tick;
+	uint64_t period_ns;
+	// The deadline that just fired: the presentation timestamp (never a
+	// future time).
+	struct timespec frame_tick;
 };
 
 struct wlr_headless_backend *headless_backend_from_backend(
