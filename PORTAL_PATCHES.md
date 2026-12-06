@@ -5,6 +5,27 @@ This fork carries the portal patch ledger on the wlroots 0.20.x line. The
 (currently `0.20.2`), one commit per change so the tree builds at each commit.
 
 | Patch | Why | Where | Upstream status |
+
+## WLR-P01 — why the truncated refresh values are load-bearing (Fable, 2026-12-06)
+
+Chromium 158's viz substitutes **16.666 ms** when the feedback refresh is 0. A 12 fps
+video divides that interval exactly (83.33 / 16.666 = 5), so `kOnBeginFrameThrottleVideo`
+keeps the video serviced only at its own rate and the Wayland frame timer re-aligns to each
+commit-time presentation stamp, drifting 3–6 ms per frame — the video is serviced roughly
+every 86 ms and drops ~2 of every ~58 frames (measured 69/72 on K2 with the host attached;
+Kasm and Selkies 72/72). With the patch the feedback is 16 ms and the division is no longer
+exact (83.33 / 16 = 5.2), the throttle disengages, and the drops disappear.
+
+The values must stay **truncated** (16/33 ms, never 16.666): a rounded-up value that makes
+the video rate divide the interval exactly again would restore the throttle. The frame-tick
+stamp variant (the `portal-tick` branch) is REJECTED — it hurts the Desktop source pacing
+(present p95 32 vs 18 ms).
+
+Residual risk, recorded not resolved: the presented timestamps are the commit time (the
+idle handler), not a timer grid; and video rates that divide the Eco interval exactly
+(e.g. 15 or 10 fps at 33 ms) could re-engage the throttle — watch those in the Eco matrix.
+
+| Patch | Why | Where | Upstream status |
 |---|---|---|---|
 | `backend/headless: report the refresh in the present event` | The headless output presents on its own frame timer but left the wp_presentation feedback refresh at zero (the DRM, Wayland and X11 backends all fill it). Chromium converts the feedback refresh directly into a frame interval with no zero fallback, so a missing refresh broke its video frame scheduling: measured on the portal container, 69 of 72 frames of a 12 fps clip presented without the fix, 72 of 72 across three standalone repeats with it, and the 60/30/60 output-rate change reads back as 16/33/16 ms in Chrome. The fill is `frame_delay * 1000000` (the headless timer is programmed in milliseconds), clamped when it would overflow the signed refresh field. Evidence: `artifacts/k2-chrome-decode-stalls-20261204/labwc-present-feedback-743b3c0a/`. | `backend/headless/output.c` | OPEN — upstream main (efb9f03, 3 Dec) still lacks the refresh in `backend/headless/output.c`; 0.20.2 is the latest release. Not submitted yet (owner decision). |
 
