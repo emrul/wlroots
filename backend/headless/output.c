@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <wlr/interfaces/wlr_output.h>
@@ -70,6 +71,9 @@ static bool output_commit(struct wlr_output *wlr_output,
 		struct wlr_output_event_present present_event = {
 			.commit_seq = wlr_output->commit_seq + 1,
 			.presented = true,
+			// The headless timer is programmed in milliseconds.
+			.refresh = output->frame_delay <= INT_MAX / 1000000
+				? output->frame_delay * 1000000 : 0,
 		};
 		output_defer_present(wlr_output, present_event);
 
