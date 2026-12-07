@@ -1,10 +1,12 @@
 #include <assert.h>
+#include <drm_fourcc.h>
 #include <pixman.h>
 #include <stdlib.h>
 #include <wlr/interfaces/wlr_ext_image_capture_source_v1.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_ext_image_copy_capture_v1.h>
 #include <wlr/types/wlr_seat.h>
+#include <wlr/render/pixman.h>
 #include <wlr/render/wlr_renderer.h>
 #include "ext-image-copy-capture-v1-protocol.h"
 #include "render/pixel_format.h"
@@ -133,19 +135,56 @@ out:
 }
 
 static bool copy_shm(void *data, uint32_t format, size_t stride,
-		struct wlr_buffer *src, struct wlr_renderer *renderer) {
+		struct wlr_buffer *src, struct wlr_renderer *renderer,
+		const pixman_region32_t *damage) {
 	// TODO: bypass renderer if source buffer supports data ptr access
 	struct wlr_texture *texture = wlr_texture_from_buffer(renderer, src);
 	if (!texture) {
 		return false;
 	}
 
-	// TODO: only copy damaged region
-	bool ok = wlr_texture_read_pixels(texture, &(struct wlr_texture_read_pixels_options){
+	struct wlr_texture_read_pixels_options options = {
 		.data = data,
 		.format = format,
 		.stride = stride,
-	});
+	};
+	// Ext image-copy clients supply the stale destination region. The caller has
+	// already unioned it with damage since the last successful frame. Use the
+	// existing full read for GPU renderers and large or fragmented Pixman regions.
+	pixman_region32_t clip;
+	pixman_region32_init(&clip);
+	bool ok = false;
+	if (format == DRM_FORMAT_XRGB8888 && wlr_renderer_is_pixman(renderer) &&
+			pixman_region32_intersect_rect(&clip, damage, 0, 0, src->width, src->height)) {
+		int count;
+		const pixman_box32_t *boxes = pixman_region32_rectangles(&clip, &count);
+		uint64_t area = 0;
+		for (int i = 0; i < count; i++) {
+			area += (uint64_t)(boxes[i].x2 - boxes[i].x1) * (boxes[i].y2 - boxes[i].y1);
+		}
+		uint64_t full_area = (uint64_t)src->width * src->height;
+		if (count > 0 && count <= 16 && area < full_area * 3 / 4) {
+			for (int i = 0; i < count; i++) {
+				const pixman_box32_t *box = &boxes[i];
+				if (!wlr_texture_read_pixels(texture, &(struct wlr_texture_read_pixels_options){
+					.data = data, .format = format, .stride = stride,
+					.src_box = {
+						.x = box->x1, .y = box->y1,
+						.width = box->x2 - box->x1, .height = box->y2 - box->y1,
+					},
+					.dst_x = box->x1, .dst_y = box->y1,
+				})) {
+					goto out;
+				}
+			}
+			ok = true;
+			goto out;
+		}
+	}
+	ok = wlr_texture_read_pixels(texture, &options);
+
+out:
+	pixman_region32_fini(&clip);
 
 	wlr_texture_destroy(texture);
 
@@ -182,7 +221,7 @@ bool wlr_ext_image_copy_capture_frame_v1_copy_buffer(struct wlr_ext_image_copy_c
 			ok = false;
 			failure_reason = EXT_IMAGE_COPY_CAPTURE_FRAME_V1_FAILURE_REASON_BUFFER_CONSTRAINTS;
 		} else {
-			ok = copy_shm(data, format, stride, src, renderer);
+			ok = copy_shm(data, format, stride, src, renderer, &frame->buffer_damage);
 		}
 		wlr_buffer_end_data_ptr_access(dst);
 	}
