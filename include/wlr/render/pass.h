@@ -46,6 +46,16 @@ struct wlr_buffer_pass_options {
 	 */
 	struct wlr_drm_syncobj_timeline *signal_timeline;
 	uint64_t signal_point;
+
+	/* Block in wlr_render_pass_submit() until the GPU has finished the pass.
+	 *
+	 * For a destination another process or device reads straight away
+	 * (a DMA-BUF handed to a screencopy client) on a driver that attaches
+	 * no implicit-sync fence to it. Without a signal timeline a submit only
+	 * flushes, so the client's read could run before the writes land.
+	 * Renderers that finish synchronously (pixman) ignore it.
+	 */
+	bool wait_complete;
 };
 
 /**

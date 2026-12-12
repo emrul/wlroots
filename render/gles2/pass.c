@@ -56,6 +56,9 @@ static bool render_pass_submit(struct wlr_render_pass *wlr_pass) {
 		if (!ok) {
 			goto out;
 		}
+	} else if (pass->wait_complete) {
+		// The reader of this buffer takes no fence from it: finish here.
+		glFinish();
 	} else {
 		glFlush();
 	}
@@ -305,7 +308,8 @@ static const char *reset_status_str(GLenum status) {
 
 struct wlr_gles2_render_pass *begin_gles2_buffer_pass(struct wlr_gles2_buffer *buffer,
 		struct wlr_egl_context *prev_ctx, struct wlr_gles2_render_timer *timer,
-		struct wlr_drm_syncobj_timeline *signal_timeline, uint64_t signal_point) {
+		struct wlr_drm_syncobj_timeline *signal_timeline, uint64_t signal_point,
+		bool wait_complete) {
 	struct wlr_gles2_renderer *renderer = buffer->renderer;
 	struct wlr_buffer *wlr_buffer = buffer->buffer;
 
@@ -332,6 +336,7 @@ struct wlr_gles2_render_pass *begin_gles2_buffer_pass(struct wlr_gles2_buffer *b
 	wlr_buffer_lock(wlr_buffer);
 	pass->buffer = buffer;
 	pass->timer = timer;
+	pass->wait_complete = wait_complete;
 	pass->prev_ctx = *prev_ctx;
 	if (signal_timeline != NULL) {
 		pass->signal_timeline = wlr_drm_syncobj_timeline_ref(signal_timeline);

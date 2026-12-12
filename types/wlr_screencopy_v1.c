@@ -247,8 +247,11 @@ static bool frame_dma_copy(struct wlr_screencopy_frame_v1 *frame,
 
 	bool ok = false;
 
+	// The client reads this DMA-BUF as soon as ready arrives: have the GPU
+	// finish the copy first (WLR-P05).
+	struct wlr_buffer_pass_options pass_options = { .wait_complete = true };
 	struct wlr_render_pass *pass =
-		wlr_renderer_begin_buffer_pass(renderer, dst_buffer, NULL);
+		wlr_renderer_begin_buffer_pass(renderer, dst_buffer, &pass_options);
 	if (!pass) {
 		goto out;
 	}
